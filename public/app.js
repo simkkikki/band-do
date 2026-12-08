@@ -1,6 +1,6 @@
 import {songs} from './catalog.js';
 import {drill} from './drill.js';
-import {editor,saved,paint} from './editor.js';
+import {editor,saved,paint,importBandFile} from './editor.js';
 const warmup={id:'warmup',title:'첫 합주',artist:'밴두 창작 연습곡'};
 const parts=['보컬','드럼','기타 1','기타 2','베이스'];
 const app=document.querySelector('#app');
@@ -24,6 +24,20 @@ async function setup(song){
   const storeConfig=()=>localStorage.setItem(key,JSON.stringify({bpm:$('#bpm').valueAsNumber,bars:$('#bars').valueAsNumber}));
   if(!demo){
     $('#files').className='panel';$('#files').innerHTML='<h2>파트별 악보</h2><p>'+song.coverage+'</p><div class="row"><a target="_blank" rel="noreferrer" href="'+song.url+'">파트보 판매처</a><a target="_blank" rel="noreferrer" href="'+song.video+'">공식 영상</a></div><p class="hint">밴드와 공유할 수 있는 악보를 등록하세요. 총 마디와 BPM은 사용하는 편곡에 맞춰 입력하세요.</p><div class="parts"></div>';
+    const picker=document.createElement('label');
+    picker.className='field';
+    picker.innerHTML='다섯 파트 한 번에 가져오기<input type="file" accept=".banddo" aria-label="밴두 연습 파일">';
+    $('#files').prepend(picker);
+    picker.querySelector('input').onchange=async e=>{
+      const file=e.target.files[0];
+      if(!file)return;
+      try{
+        if((await Promise.all(parts.map((_,i)=>saved(song.id+i)))).some(Boolean) &&
+           !confirm('이 기기에 저장된 이 곡의 파트보를 교체할까요?'))return;
+        const settings=await importBandFile(file,song.id);
+        localStorage.setItem(key,JSON.stringify(settings));await setup(song);notify('다섯 파트와 마디 위치를 가져왔어요.');
+      }catch(err){notify(err.message);}finally{e.target.value='';}
+    };
     for(const [i,p] of parts.entries()){
       const has=await saved(song.id+i);const btn=document.createElement('button');btn.textContent=p+(has?' · 편집':' · 등록');btn.onclick=()=>{storeConfig();editor(app,song.id+i,()=>setup(song),notify).catch(e=>notify(e.message));};$('.parts').append(btn);
     }

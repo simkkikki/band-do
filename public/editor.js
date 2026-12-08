@@ -15,6 +15,34 @@ async function save(key,value){
   const conn=await db();
   await new Promise((resolve,reject)=>{const tx=conn.transaction('parts','readwrite');tx.objectStore('parts').put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
 }
+export async function importBandFile(file, song){
+  if (file.size > 50_000_000) throw Error('50MB 이하의 밴두 파일을 선택하세요.');
+  const pack = JSON.parse(await file.text());
+  const validInt = (n,min,max) => Number.isInteger(n) && n >= min && n <= max;
+  if(pack.format !== 'banddo-1' || pack.song !== song || !validInt(pack.bpm,30,300) || !validInt(pack.bars,1,512) || !Array.isArray(pack.parts) || pack.parts.length !== 5)
+    throw Error('이 곡의 다섯 파트가 담긴 밴두 파일을 선택하세요.');
+  for(const score of pack.parts){
+    if(!score || !Array.isArray(score.pages) || !validInt(score.pages.length,1,32) ||
+       !score.pages.every(p => typeof p === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p)) ||
+       !Array.isArray(score.boxes) || !validInt(score.boxes.length,1,512) || JSON.stringify(score).length > 9500000)
+      throw Error('악보 페이지 또는 용량을 확인하세요.');
+    const seen = new Set();
+    for(const b of score.boxes){
+      if(!b || !validInt(b.bar,1,pack.bars) || seen.has(b.bar) || !validInt(b.page,0,score.pages.length-1) ||
+         ![b.x,b.y,b.w,b.h].every(n => Number.isFinite(n) && n >= 0 && n <= 1) || !b.w || !b.h || b.x+b.w>1.001 || b.y+b.h>1.001)
+        throw Error('마디 위치가 올바르지 않아요.');
+      seen.add(b.bar);
+    }
+    score.boxes.sort((a,b)=>a.bar-b.bar);
+  }
+  const conn=await db();
+  await new Promise((resolve,reject)=>{
+    const tx=conn.transaction('parts','readwrite');
+    pack.parts.forEach((score,i)=>tx.objectStore('parts').put(score,song+i));
+    tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error || Error('기기에 저장하지 못했어요.'));
+  });
+  return {bpm:pack.bpm,bars:pack.bars};
+}
 const paint=(node,b)=>{
   Object.assign(node.style,{left:b.x*100+'%',top:b.y*100+'%',width:b.w*100+'%',height:b.h*100+'%'});
 };
